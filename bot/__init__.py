@@ -546,6 +546,8 @@ SAVE_MSG = SAVE_MSG.lower() == 'true'
 
 SAFE_MODE = environ.get('SAFE_MODE', '')
 SAFE_MODE = SAFE_MODE.lower() == 'true'
+DISABLE_USAGE_TRACKING = environ.get('DISABLE_USAGE_TRACKING', '')
+DISABLE_USAGE_TRACKING = DISABLE_USAGE_TRACKING.lower() == 'true'
 
 SET_COMMANDS = environ.get('SET_COMMANDS', 'true')
 SET_COMMANDS = SET_COMMANDS.lower() == 'true'
@@ -703,6 +705,7 @@ config_dict = {'ANIME_TEMPLATE': ANIME_TEMPLATE,
                'RSS_DELAY': RSS_DELAY,
                'SAVE_MSG': SAVE_MSG,
                'SAFE_MODE': SAFE_MODE,
+               'DISABLE_USAGE_TRACKING': DISABLE_USAGE_TRACKING,
                'SEARCH_API_LINK': SEARCH_API_LINK,
                'SEARCH_LIMIT': SEARCH_LIMIT,
                'SEARCH_PLUGINS': SEARCH_PLUGINS,

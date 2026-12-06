@@ -15,6 +15,10 @@ class DbManger:
         self.__conn = None
         self.__connect()
 
+    @property
+    def db(self):
+        return None if self.__err else self.__db
+
     def __connect(self):
         try:
             self.__conn = AsyncIOMotorClient(DATABASE_URL)

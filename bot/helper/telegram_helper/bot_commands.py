@@ -58,5 +58,6 @@ class _BotCommands:
         self.MyDramaListCommand = f'mdl{CMD_SUFFIX}'
         self.GDCleanCommand = [f'gdclean{CMD_SUFFIX}', f'gc{CMD_SUFFIX}']
         self.BroadcastCommand = [f'broadcast{CMD_SUFFIX}', f'bc{CMD_SUFFIX}']
+        self.UsageCommand = [f'usage{CMD_SUFFIX}', f'usg{CMD_SUFFIX}']
 
 BotCommands = _BotCommands()

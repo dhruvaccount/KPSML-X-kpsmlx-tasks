@@ -376,7 +376,8 @@ f'''⌬ <b><i>Owner or Sudos Commands!</i></b>
 ┖ /{BotCommands.RmBlackListCommand[0]} or /{BotCommands.RmBlackListCommand[1]}: Remove a BlackListed User, so that user can again use the Bot.
 
 <b>Bot Stats:</b>
-┖ /{BotCommands.BroadcastCommand[0]} or /{BotCommands.BroadcastCommand[1]} [reply_msg]: Broadcast to PM users who have started the bot anytime.
+┠ /{BotCommands.BroadcastCommand[0]} or /{BotCommands.BroadcastCommand[1]} [reply_msg]: Broadcast to PM users who have started the bot anytime.
+┖ /{BotCommands.UsageCommand[0]} or /{BotCommands.UsageCommand[1]} [id/reply/@user/date]: Tasks and GB used per user per day (Sudo).
 
 <b>G-Drive commands:</b>
 ┖ /{BotCommands.GDCleanCommand[0]} or /{BotCommands.GDCleanCommand[1]} [drive_id]: Delete all files from specific folder in Google Drive.

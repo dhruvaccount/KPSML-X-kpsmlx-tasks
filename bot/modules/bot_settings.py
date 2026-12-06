@@ -47,7 +47,7 @@ default_values = {'AUTO_DELETE_MESSAGE_DURATION': 30,
                   'TITLE_NAME': 'KPSML-X Leech Bot',
                   'GD_INFO': 'Uploaded by KPSML-X Leech Bot',
                   }
-bool_vars = ['AS_DOCUMENT', 'BOT_PM', 'STOP_DUPLICATE', 'SET_COMMANDS', 'SAVE_MSG', 'SHOW_MEDIAINFO', 'SOURCE_LINK', 'SAFE_MODE', 'SHOW_EXTRA_CMDS',
+bool_vars = ['AS_DOCUMENT', 'BOT_PM', 'STOP_DUPLICATE', 'SET_COMMANDS', 'SAVE_MSG', 'SHOW_MEDIAINFO', 'SOURCE_LINK', 'SAFE_MODE', 'DISABLE_USAGE_TRACKING', 'SHOW_EXTRA_CMDS',
              'IS_TEAM_DRIVE', 'USE_SERVICE_ACCOUNTS', 'WEB_PINCODE', 'EQUAL_SPLITS', 'DISABLE_DRIVE_LINK', 'DELETE_LINKS', 'CLEAN_LOG_MSG', 'USER_TD_MODE', 
              'INCOMPLETE_TASK_NOTIFIER', 'UPGRADE_PACKAGES', 'SCREENSHOTS_MODE']
 
@@ -476,6 +476,8 @@ async def load_config():
     
     SAFE_MODE = environ.get('SAFE_MODE', '')
     SAFE_MODE = SAFE_MODE.lower() == 'true'
+    DISABLE_USAGE_TRACKING = environ.get('DISABLE_USAGE_TRACKING', '')
+    DISABLE_USAGE_TRACKING = DISABLE_USAGE_TRACKING.lower() == 'true'
     
     SCREENSHOTS_MODE = environ.get('SCREENSHOTS_MODE', '')
     SCREENSHOTS_MODE = SCREENSHOTS_MODE.lower() == 'true'
@@ -680,6 +682,7 @@ async def load_config():
                         'RSS_DELAY': RSS_DELAY,
                         'SAVE_MSG': SAVE_MSG,
                         'SAFE_MODE': SAFE_MODE,
+                        'DISABLE_USAGE_TRACKING': DISABLE_USAGE_TRACKING,
                         'SEARCH_API_LINK': SEARCH_API_LINK,
                         'SEARCH_LIMIT': SEARCH_LIMIT,
                         'SEARCH_PLUGINS': SEARCH_PLUGINS,
