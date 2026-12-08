@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 from asyncio import sleep
 from time import time
+from html import escape
+from os import path as ospath
+from psutil import disk_usage
+from bot import DOWNLOAD_DIR
+from bot.helper.ext_utils.bot_utils import get_readable_file_size
 
 from bot import download_dict, download_dict_lock, get_client, QbInterval, config_dict, QbTorrents, qb_listener_lock, LOGGER, bot_loop
 from bot.helper.mirror_utils.status_utils.qbit_status import QbittorrentStatus
@@ -8,6 +13,47 @@ from bot.helper.telegram_helper.message_utils import update_all_messages
 from bot.helper.ext_utils.bot_utils import get_readable_time, getDownloadByGid, new_task, sync_to_async
 from bot.helper.ext_utils.fs_utils import clean_unwanted
 from bot.helper.ext_utils.task_manager import limit_checker, stop_duplicate_check
+
+
+async def __qb_error_reason(client, tor):
+    """qBittorrent only reports a bare "error" state. Collect the real cause
+    (best effort, never raises) so the user and the logs show what happened."""
+    details = []
+    try:
+        free = disk_usage(DOWNLOAD_DIR).free
+        size = getattr(tor, 'total_size', 0) or getattr(tor, 'size', 0) or 0
+        details.append(f"Free disk: {get_readable_file_size(free)} | Torrent: {get_readable_file_size(size)}")
+        if size and free < size:
+            details.append("Free disk space is smaller than the torrent")
+    except Exception as e:
+        LOGGER.error(f"qB error check (disk): {e}")
+    try:
+        save_path = getattr(tor, 'save_path', '')
+        if save_path and not ospath.exists(save_path):
+            details.append("Download folder no longer exists (removed by another task?)")
+    except Exception as e:
+        LOGGER.error(f"qB error check (folder): {e}")
+    try:
+        logs = await sync_to_async(client.log_main)
+        name = (getattr(tor, 'name', '') or '')[:40].lower()
+        keys = ('file error', 'i/o', 'no space', 'space left', 'permission', 'denied', 'too long', 'read-only', 'disk')
+        mine, other = [], []
+        for entry in list(logs)[-500:]:
+            msg = str(entry.get('message', '')) if hasattr(entry, 'get') else str(entry)
+            low = msg.lower()
+            if name and name in low:
+                mine.append(msg)
+            elif any(k in low for k in keys):
+                other.append(msg)
+        picked = (mine or other)[-2:]
+        for msg in picked:
+            details.append("qB log: " + msg.strip()[:220])
+    except Exception as e:
+        LOGGER.error(f"qB error check (log): {e}")
+    LOGGER.error(f"qBittorrent error state for {getattr(tor, 'name', '?')}: {' || '.join(details) or 'no details'}")
+    if not details:
+        return "qBittorrent reported an error (cause unknown)"
+    return "qBittorrent reported an error | " + escape(" | ".join(details))[:700]
 
 
 async def __remove_torrent(client, hash_, tag):
@@ -150,8 +196,7 @@ async def __qb_listener():
                     elif state == "missingFiles":
                         await sync_to_async(client.torrents_recheck, torrent_hashes=tor_info.hash)
                     elif state == "error":
-                        __onDownloadError(
-                            "No enough space for this torrent on device", tor_info)
+                        __onDownloadError(await __qb_error_reason(client, tor_info), tor_info)
                     elif tor_info.completion_on != 0 and not QbTorrents[tag]['uploaded'] and \
                             state not in ['checkingUP', 'checkingDL', 'checkingResumeData']:
                         QbTorrents[tag]['uploaded'] = True

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from html import escape
 from time import time
 from asyncio import Event
 
@@ -125,6 +126,56 @@ async def start_from_queued():
                     start_dl_from_queued(uid)
 
 
+_big_claims = {}  # uid -> [user_id, claimed_at, seen_in_download_dict]
+
+
+def _num(value, default=0):
+    try:
+        return float(value) if value not in ('', None) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _big_task_check(listener, size, is_torrent=False):
+    """One user may run only BIG_TASK_LIMIT big tasks at a time in this bot."""
+    _big_claims.pop(listener.uid, None)
+    big_size = _num(config_dict.get('BIG_TASK_SIZE')) * 1024**3
+    heavy_size = _num(config_dict.get('HEAVY_TASK_SIZE')) * 1024**3
+    if not (big_size or heavy_size):
+        return ''
+    split_size = _num(config_dict.get('LEECH_SPLIT_SIZE')) or 2 * 1024**3
+    heavy = bool(listener.extract or listener.compress or is_torrent or listener.isQbit
+                 or (listener.isLeech and size > split_size))
+    is_big = bool(big_size and size >= big_size) or bool(heavy_size and heavy and size >= heavy_size)
+    if not is_big:
+        return ''
+    user_id = listener.message.from_user.id
+    now = time()
+    for uid, claim in list(_big_claims.items()):
+        if uid in download_dict:
+            claim[2] = True
+        elif claim[2] or now - claim[1] > 60:
+            del _big_claims[uid]
+    mine = [uid for uid, claim in _big_claims.items() if claim[0] == user_id]
+    max_big = int(_num(config_dict.get('BIG_TASK_LIMIT'), 1)) or 1
+    if len(mine) >= max_big:
+        name = ''
+        try:
+            if mine[0] in download_dict:
+                name = escape(str(download_dict[mine[0]].name())[:60])
+        except Exception:
+            name = ''
+        running = f' ({name})' if name else ''
+        return (f'Big Task Limit: you already have {len(mine)} big task running in this bot{running}. '
+                'Wait for it to finish, or use another bot')
+    bot_limit = int(_num(config_dict.get('BIG_TASK_BOT_LIMIT')))
+    if bot_limit and len(_big_claims) >= bot_limit:
+        return (f'Bot Busy: this bot is already running {len(_big_claims)} big task(s) (max {bot_limit}). '
+                'Try another bot, or wait for one to finish')
+    _big_claims[listener.uid] = [user_id, now, listener.uid in download_dict]
+    return ''
+
+
 async def limit_checker(size, listener, isTorrent=False, isMega=False, isDriveLink=False, isYtdlp=False, isPlayList=None):
     LOGGER.info('Checking Size Limit of link/file/folder/tasks...')
     user_id = listener.message.from_user.id 
@@ -196,6 +247,8 @@ async def limit_checker(size, listener, isTorrent=False, isMega=False, isDriveLi
             elif listener.isLeech:
                 lsize = await getdailytasks(user_id, upleech=size, check_leech=True)
                 LOGGER.info(f"User : {user_id} | Daily Leech Size : {get_readable_file_size(lsize)}")
+    if not limit_exceeded:
+        limit_exceeded = _big_task_check(listener, size, isTorrent)
     if limit_exceeded:
         if size:
             return f"{limit_exceeded}.\nYour List/File/Folder size is {get_readable_file_size(size)}."

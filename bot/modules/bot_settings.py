@@ -385,6 +385,14 @@ async def load_config():
 
     CLONE_LIMIT = environ.get('CLONE_LIMIT', '')
     CLONE_LIMIT = '' if len(CLONE_LIMIT) == 0 else float(CLONE_LIMIT)
+    BIG_TASK_SIZE = environ.get('BIG_TASK_SIZE', '')
+    BIG_TASK_SIZE = '' if len(BIG_TASK_SIZE) == 0 else float(BIG_TASK_SIZE)
+    HEAVY_TASK_SIZE = environ.get('HEAVY_TASK_SIZE', '')
+    HEAVY_TASK_SIZE = '' if len(HEAVY_TASK_SIZE) == 0 else float(HEAVY_TASK_SIZE)
+    BIG_TASK_LIMIT = environ.get('BIG_TASK_LIMIT', '')
+    BIG_TASK_LIMIT = '' if len(BIG_TASK_LIMIT) == 0 else int(float(BIG_TASK_LIMIT))
+    BIG_TASK_BOT_LIMIT = environ.get('BIG_TASK_BOT_LIMIT', '')
+    BIG_TASK_BOT_LIMIT = '' if len(BIG_TASK_BOT_LIMIT) == 0 else int(float(BIG_TASK_BOT_LIMIT))
 
     MEGA_LIMIT = environ.get('MEGA_LIMIT', '')
     MEGA_LIMIT = '' if len(MEGA_LIMIT) == 0 else float(MEGA_LIMIT)
@@ -620,6 +628,10 @@ async def load_config():
                         'YTDLP_LIMIT': YTDLP_LIMIT,
                         'GDRIVE_LIMIT': GDRIVE_LIMIT,
                         'CLONE_LIMIT': CLONE_LIMIT,
+                        'BIG_TASK_SIZE': BIG_TASK_SIZE,
+                        'HEAVY_TASK_SIZE': HEAVY_TASK_SIZE,
+                        'BIG_TASK_LIMIT': BIG_TASK_LIMIT,
+                        'BIG_TASK_BOT_LIMIT': BIG_TASK_BOT_LIMIT,
                         'MEGA_LIMIT': MEGA_LIMIT,
                         'LEECH_LIMIT': LEECH_LIMIT,
                         'FSUB_IDS': FSUB_IDS,
