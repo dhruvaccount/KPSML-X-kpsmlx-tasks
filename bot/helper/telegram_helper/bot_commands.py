@@ -59,5 +59,7 @@ class _BotCommands:
         self.GDCleanCommand = [f'gdclean{CMD_SUFFIX}', f'gc{CMD_SUFFIX}']
         self.BroadcastCommand = [f'broadcast{CMD_SUFFIX}', f'bc{CMD_SUFFIX}']
         self.UsageCommand = [f'usage{CMD_SUFFIX}', f'usg{CMD_SUFFIX}']
+        self.ClearUsageCommand = [f'clearusage{CMD_SUFFIX}', f'cusg{CMD_SUFFIX}']
+        self.PreviousStatsCommand = [f'previousstats{CMD_SUFFIX}', f'pstats{CMD_SUFFIX}']
 
 BotCommands = _BotCommands()

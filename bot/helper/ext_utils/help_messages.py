@@ -377,7 +377,9 @@ f'''⌬ <b><i>Owner or Sudos Commands!</i></b>
 
 <b>Bot Stats:</b>
 ┠ /{BotCommands.BroadcastCommand[0]} or /{BotCommands.BroadcastCommand[1]} [reply_msg]: Broadcast to PM users who have started the bot anytime.
-┖ /{BotCommands.UsageCommand[0]} or /{BotCommands.UsageCommand[1]} [id/reply/@user/date]: Tasks and GB used per user per day (Sudo).
+┠ /{BotCommands.UsageCommand[0]} or /{BotCommands.UsageCommand[1]} [id/reply/@user/date]: Tasks and GB used per user per day (Sudo).
+┠ /{BotCommands.ClearUsageCommand[0]} or /{BotCommands.ClearUsageCommand[1]}: Archive the current usage numbers and start from 0 (asks to confirm) (Sudo).
+┖ /{BotCommands.PreviousStatsCommand[0]} or /{BotCommands.PreviousStatsCommand[1]} [number] [id/@user]: Usage numbers of cleared cycles (Sudo).
 
 <b>G-Drive commands:</b>
 ┖ /{BotCommands.GDCleanCommand[0]} or /{BotCommands.GDCleanCommand[1]} [drive_id]: Delete all files from specific folder in Google Drive.

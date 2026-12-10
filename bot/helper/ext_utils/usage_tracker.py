@@ -5,6 +5,7 @@ Everything lives in its own MongoDB collections (usage_daily, usage_total), so
 existing data is never touched. Every tracking function swallows its own errors:
 tracking can never break or slow down a task.
 """
+from asyncio import Lock
 from datetime import datetime, timedelta
 from html import escape
 
@@ -264,12 +265,13 @@ def render_day(day, rows, names, limit=20):
     )
 
 
-def render_overview(today_day, today_rows, today_names, total_rows, limit=10):
+def render_overview(today_day, today_rows, today_names, total_rows, limit=10, cycle=None):
     t_tasks, t_dl, t_ul = _sums(today_rows)
     a_tasks, a_dl, a_ul = _sums(total_rows)
     names = {d["_id"]: d for d in total_rows}
+    head = f"🗓 <b>Cycle #{cycle[0]}</b> (current) · since {cycle[1]}\n" if cycle else ""
     return (
-        f"📅 <b>Today ({today_day})</b> — {len(today_rows)} users · {t_tasks} tasks · "
+        head + f"📅 <b>Today ({today_day})</b> — {len(today_rows)} users · {t_tasks} tasks · "
         f"↓ {_b(t_dl)} · ↑ {_b(t_ul)}\n"
         + _board(today_rows, today_names or names, limit)
         + f"\n🏆 <b>All time</b> — {len(total_rows)} users · {a_tasks} tasks · "
@@ -277,3 +279,247 @@ def render_overview(today_day, today_rows, today_names, total_rows, limit=10):
         + _board(total_rows, names, limit)
         + "\n<i>/usage &lt;id|reply|@user&gt; [days] · /usage &lt;YYYY-MM-DD|today|yesterday&gt;</i>"
     )
+
+
+# ---------------------------------------------------------------- cycles: clear + previous stats
+# "Clearing" never deletes anything: the live numbers are moved into an archive
+# (usage_cycles + usage_daily_archive) and the live collections start again from 0.
+_lock = None
+_ARCH_INDEXED = False
+_COUNTERS = ("tasks", "dl_bytes", "ul_bytes", "clone_bytes")
+
+
+def _now_text():
+    return datetime.now(_tz()).strftime("%Y-%m-%d %H:%M")
+
+
+async def _next_cycle():
+    cur = _col("usage_cycles").find({}, {"rows": 0}).sort("_id", -1).limit(1)
+    async for d in cur:
+        return int(d["_id"]) + 1
+    return 1
+
+
+async def current_cycle_info(totals):
+    """(number of the running cycle, first day it has data or today)."""
+    since = min((r.get("first") or today() for r in totals), default=today())
+    return await _next_cycle(), since
+
+
+async def snapshot():
+    """What a clear would archive right now (read-only). None when there is nothing."""
+    rows = await get_all_totals()
+    if not rows:
+        return None
+    tasks, dl, ul = _sums(rows)
+    return {
+        "cycle": await _next_cycle(),
+        "users": len(rows),
+        "tasks": tasks,
+        "dl_bytes": dl,
+        "ul_bytes": ul,
+        "clone_bytes": sum(r.get("clone_bytes", 0) or 0 for r in rows),
+        "start": min((r.get("first") or today()) for r in rows),
+        "end": max((r.get("last") or today()) for r in rows),
+    }
+
+
+async def _restore(totals, dailies):
+    """Put drained documents back, merging with anything written in the meantime."""
+    for d in totals:
+        try:
+            ops = {"$min": {"first": d.get("first") or today()}, "$max": {"last": d.get("last") or today()}}
+            inc = {k: d[k] for k in _COUNTERS if d.get(k)}
+            if inc:
+                ops["$inc"] = inc
+            sets = {k: d[k] for k in ("name", "username", "uname") if d.get(k)}
+            if sets:
+                ops["$set"] = sets
+            await _col("usage_total").update_one({"_id": d["_id"]}, ops, upsert=True)
+        except Exception as e:
+            LOGGER.error(f"Usage clear: could not restore total {d.get('_id')}: {e}")
+    for d in dailies:
+        try:
+            ops = {"$setOnInsert": {"uid": d["uid"], "day": d["day"]}}
+            inc = {k: d[k] for k in _COUNTERS if d.get(k)}
+            if inc:
+                ops["$inc"] = inc
+            await _col("usage_daily").update_one({"_id": d["_id"]}, ops, upsert=True)
+        except Exception as e:
+            LOGGER.error(f"Usage clear: could not restore day {d.get('_id')}: {e}")
+
+
+async def clear_usage(by_uid, label=""):
+    """Archive the running cycle and start again from 0. Returns the cycle summary
+    (without per-user rows), or None when there was nothing to archive.
+    Raises if the archive could not be written; in that case nothing is lost."""
+    global _lock
+    if _lock is None:
+        _lock = Lock()
+    async with _lock:
+        n = await _next_cycle()
+        day_now = today()
+        # 1) days before today never change again: read them in bulk
+        old_days = [d async for d in _col("usage_daily").find({"day": {"$lt": day_now}})]
+        # 2) totals and today's days are still being written: take them out one by one (atomic)
+        totals, today_days = [], []
+        while True:
+            d = await _col("usage_total").find_one_and_delete({})
+            if d is None:
+                break
+            totals.append(d)
+        while True:
+            d = await _col("usage_daily").find_one_and_delete({"day": day_now})
+            if d is None:
+                break
+            today_days.append(d)
+        dailies = old_days + today_days
+        if not totals and not dailies:
+            return None
+        try:
+            rows = sorted(
+                (
+                    {
+                        "uid": t["_id"],
+                        "name": t.get("name", ""),
+                        "username": t.get("username", ""),
+                        "first": t.get("first", ""),
+                        "last": t.get("last", ""),
+                        **{k: t.get(k, 0) or 0 for k in _COUNTERS},
+                    }
+                    for t in totals
+                ),
+                key=_total_bytes,
+                reverse=True,
+            )
+            tasks, dl, ul = _sums(rows)
+            starts = [r["first"] for r in rows if r["first"]] + [d["day"] for d in dailies]
+            ends = [r["last"] for r in rows if r["last"]] + [d["day"] for d in dailies]
+            cycle = {
+                "_id": n,
+                "label": (label or "").strip()[:60],
+                "start": min(starts) if starts else day_now,
+                "end": max(ends) if ends else day_now,
+                "cleared_at": _now_text(),
+                "cleared_by": by_uid,
+                "users": len(rows),
+                "tasks": tasks,
+                "dl_bytes": dl,
+                "ul_bytes": ul,
+                "clone_bytes": sum(r["clone_bytes"] for r in rows),
+                "days": len(dailies),
+            }
+            await _col("usage_cycles").insert_one({**cycle, "rows": rows})
+            for i in range(0, len(dailies), 1000):
+                chunk = []
+                for d in dailies[i : i + 1000]:
+                    a = dict(d)
+                    a["_id"] = f"{n}:{d['_id']}"
+                    a["cycle"] = n
+                    chunk.append(a)
+                await _col("usage_daily_archive").insert_many(chunk, ordered=False)
+            if await _col("usage_daily_archive").count_documents({"cycle": n}) != len(dailies):
+                raise RuntimeError("archive check failed: stored day count does not match")
+        except Exception as e:
+            LOGGER.error(f"Usage clear failed, restoring live stats: {e}")
+            try:
+                await _col("usage_cycles").delete_one({"_id": n})
+                await _col("usage_daily_archive").delete_many({"cycle": n})
+            except Exception as e2:
+                LOGGER.error(f"Usage clear: could not remove partial archive: {e2}")
+            await _restore(totals, today_days)  # the older days were never deleted
+            raise
+        # archive verified: now the older days can leave the live collection
+        ids = [d["_id"] for d in old_days]
+        for i in range(0, len(ids), 1000):
+            await _col("usage_daily").delete_many({"_id": {"$in": ids[i : i + 1000]}})
+        return cycle
+
+
+async def _ensure_archive_index():
+    global _ARCH_INDEXED
+    if _ARCH_INDEXED:
+        return
+    try:
+        await _col("usage_daily_archive").create_index([("cycle", 1), ("uid", 1)])
+        _ARCH_INDEXED = True
+    except Exception as e:
+        LOGGER.error(f"Usage tracking (archive index): {e}")
+
+
+async def list_cycles(limit=10):
+    cur = _col("usage_cycles").find({}, {"rows": 0}).sort("_id", -1).limit(limit)
+    return [d async for d in cur]
+
+
+async def count_cycles():
+    return await _col("usage_cycles").count_documents({})
+
+
+async def get_cycle(n):
+    return await _col("usage_cycles").find_one({"_id": n})
+
+
+async def get_cycle_days(n, uid):
+    await _ensure_archive_index()
+    cur = _col("usage_daily_archive").find({"cycle": n, "uid": uid})
+    return [d async for d in cur.sort("day", 1)]
+
+
+def _cycle_title(c):
+    label = (c.get("label") or "").strip()
+    return f"#{c['_id']}" + (f" {escape(label)}" if label else "")
+
+
+def render_cycles(cycles, total):
+    if not cycles:
+        return "<i>No previous stats yet. When you clear the stats, the old numbers are kept here.</i>"
+    out = [f"🗂 <b>Previous stats</b> — {total} cycle(s), newest first"]
+    for c in cycles:
+        out.append(
+            f"\n<b>{_cycle_title(c)}</b> · {c.get('start', '?')} → {c.get('end', '?')}\n"
+            f"{c.get('users', 0)} users · {c.get('tasks', 0)} tasks · "
+            f"↓ {_b(c.get('dl_bytes'))} · ↑ {_b(c.get('ul_bytes'))}"
+        )
+    if total > len(cycles):
+        out.append(f"\n<i>Showing the latest {len(cycles)}.</i>")
+    out.append("\n<i>/previousstats &lt;number&gt; for details · /previousstats &lt;number&gt; &lt;id|@user&gt; for one user</i>")
+    return "\n".join(out)
+
+
+def render_cycle(c, limit=15):
+    rows = c.get("rows", [])
+    names = {r["uid"]: r for r in rows}
+    head = (
+        f"🗂 <b>Cycle {_cycle_title(c)}</b> · {c.get('start', '?')} → {c.get('end', '?')}\n"
+        f"Cleared {c.get('cleared_at', '?')}\n"
+        f"{c.get('users', 0)} users · {c.get('tasks', 0)} tasks · "
+        f"↓ {_b(c.get('dl_bytes'))} · ↑ {_b(c.get('ul_bytes'))}"
+    )
+    if c.get("clone_bytes"):
+        head += f" · cloned {_b(c.get('clone_bytes'))}"
+    return head + "\n" + _board(rows, names, limit) + (
+        f"\n<i>Top {min(limit, len(rows))} of {len(rows)}. /previousstats {c['_id']} &lt;id|@user&gt; for one user.</i>"
+        if len(rows) > limit
+        else f"\n<i>/previousstats {c['_id']} &lt;id|@user&gt; for one user.</i>"
+    )
+
+
+def render_cycle_user(c, row, day_rows, limit=45):
+    head = f"📊 <b>Cycle {_cycle_title(c)}</b> — {_label(row, row.get('uid'))} (<code>{row.get('uid')}</code>)"
+    out = [
+        head,
+        f"{row.get('tasks', 0)} tasks · ↓ {_b(row.get('dl_bytes'))} · ↑ {_b(row.get('ul_bytes'))}"
+        + (f" · cloned {_b(row.get('clone_bytes'))}" if row.get("clone_bytes") else ""),
+    ]
+    if day_rows:
+        shown = day_rows[-limit:]
+        table = [("Date", "Tasks", "Down", "Up")] + [
+            (d["day"], str(d.get("tasks", 0)), _b(d.get("dl_bytes")), _b(d.get("ul_bytes"))) for d in shown
+        ]
+        out.append(_table(table))
+        if len(day_rows) > limit:
+            out.append(f"<i>Showing the last {limit} of {len(day_rows)} active days.</i>")
+    else:
+        out.append("<i>No daily rows stored for this user.</i>")
+    return "\n".join(out)

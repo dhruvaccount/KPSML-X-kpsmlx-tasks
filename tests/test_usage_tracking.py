@@ -29,6 +29,10 @@ class Cursor:
         self.docs = sorted(self.docs, key=lambda d: d.get(key), reverse=direction == -1)
         return self
 
+    def limit(self, n):
+        self.docs = self.docs[:n]
+        return self
+
     def __aiter__(self):
         async def gen():
             for d in self.docs:
@@ -69,8 +73,16 @@ class Col:
             if _match(d, flt):
                 return copy.deepcopy(d)
 
-    def find(self, flt):
-        return Cursor([d for d in self.docs.values() if _match(d, flt)])
+    def find(self, flt, proj=None):
+        out = []
+        for d in self.docs.values():
+            if _match(d, flt):
+                d = copy.deepcopy(d)
+                for k, v in (proj or {}).items():
+                    if v == 0:
+                        d.pop(k, None)
+                out.append(d)
+        return Cursor(out)
 
     async def create_index(self, *a, **k):
         pass
@@ -169,7 +181,7 @@ class Env:
             env.sent.append(text)
 
         _stub("bot.helper.telegram_helper.message_utils", sendMessage=sendMessage)
-        _stub("bot.helper.telegram_helper.bot_commands", BotCommands=types.SimpleNamespace(UsageCommand=["usage", "usg"]))
+        _stub("bot.helper.telegram_helper.bot_commands", BotCommands=types.SimpleNamespace(UsageCommand=["usage", "usg"], ClearUsageCommand=["clearusage", "cusg"], PreviousStatsCommand=["previousstats", "pstats"]))
         _stub("bot.helper.telegram_helper.filters", CustomFilters=types.SimpleNamespace(sudo=_Filter("sudo")))
         _stub("pyrogram")
         _stub("pyrogram.handlers", MessageHandler=lambda cb, filters=None: ("handler", cb, filters))
@@ -304,6 +316,7 @@ class CommandTests(unittest.TestCase):
         kind, cb, flt = self.e.handlers[0]
         self.assertEqual(cb, self.e.usage.usage_stats)
         self.assertEqual(flt.name, "command:['usage', 'usg']&sudo")
+        self.assertEqual(len(self.e.handlers), 3)
 
     def test_parse(self):
         P = self.e.usage._parse
