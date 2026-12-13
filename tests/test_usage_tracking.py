@@ -130,6 +130,17 @@ class _Filter:
         return _Filter(f"{self.name}&{other.name}")
 
 
+class _ButtonMaker:
+    def __init__(self):
+        self.items = []
+
+    def ibutton(self, text, data):
+        self.items.append((text, data))
+
+    def build_menu(self, n):
+        return list(self.items)
+
+
 class _Log:
     def __init__(self):
         self.errors = []
@@ -181,6 +192,7 @@ class Env:
             env.sent.append(text)
 
         _stub("bot.helper.telegram_helper.message_utils", sendMessage=sendMessage)
+        _stub("bot.helper.telegram_helper.button_build", ButtonMaker=_ButtonMaker)
         _stub("bot.helper.telegram_helper.bot_commands", BotCommands=types.SimpleNamespace(UsageCommand=["usage", "usg"], ClearUsageCommand=["clearusage", "cusg"], PreviousStatsCommand=["previousstats", "pstats"]))
         _stub("bot.helper.telegram_helper.filters", CustomFilters=types.SimpleNamespace(sudo=_Filter("sudo")))
         _stub("pyrogram")
@@ -201,6 +213,7 @@ def _listener(uid, first, un=None, clone=False):
 
 class _Msg:
     def __init__(self, text, reply_uid=None):
+        self.from_user = _user(1, "Owner")
         self.command = text.split()
         self.reply_to_message = types.SimpleNamespace(from_user=_user(reply_uid, "x")) if reply_uid else None
 

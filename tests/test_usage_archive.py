@@ -191,6 +191,21 @@ def _human(n):
     return f"{n:.2f}{['B', 'KB', 'MB', 'GB', 'TB'][i]}"
 
 
+class FakeButtonMaker:
+    """Stand-in for ButtonMaker: remembers (text, callback data)."""
+
+    def __init__(self):
+        self.items = []
+
+    def data_button(self, text, data, position=None, style=None):
+        self.items.append((text, data))
+
+    ibutton = data_button
+
+    def build_menu(self, n):
+        return list(self.items)
+
+
 class _Cfg(dict):
     """config_dict for the older repos, Config object for wzv3: both work."""
 
@@ -222,10 +237,14 @@ class Env:
         self.sent, self.handlers = [], []
         env = self
 
-        async def send(message, text, *a, **k):
+        self.buttons = []
+
+        async def send(message, text, buttons=None, *a, **k):
             env.sent.append(text)
+            env.buttons.append(buttons)
 
         _stub("pytz", timezone=ZoneInfo)
+        _stub("bot.helper.telegram_helper.button_build", ButtonMaker=FakeButtonMaker) if False else None
         if WZ:
             self.database = types.SimpleNamespace(_return=False, db=self.db)
             bot_pkg = _pkg("bot"); bot_pkg.LOGGER = self.log
@@ -254,6 +273,9 @@ class Env:
             _stub("pyrogram")
             _stub("pyrogram.handlers", MessageHandler=lambda cb, filters=None: (cb, filters))
             _stub("pyrogram.filters", command=lambda c: _Filter(f"command:{c}"))
+        _stub("bot.helper.telegram_helper.button_build", ButtonMaker=FakeButtonMaker)
+        if WZ:
+            _stub("pyrogram"); _stub("pyrogram.enums", ButtonStyle=types.SimpleNamespace(DANGER="danger"))
         self.ut = _load("bot.helper.ext_utils.usage_tracker", "bot/helper/ext_utils/usage_tracker.py")
         sys.modules["bot.helper.ext_utils"].usage_tracker = self.ut
         self.usage = _load("bot.modules.usage", "bot/modules/usage.py")
@@ -507,6 +529,29 @@ class CommandTests(unittest.TestCase):
         self.e.cfg["DISABLE_USAGE_TRACKING"] = False
         self.e.no_db()
         self.assertIn("DATABASE_URL", self.go("/clearusage")); self.assertIn("DATABASE_URL", self.go("/previousstats", cmd="prev"))
+
+    def test_every_reply_has_the_close_button(self):
+        import re as _re
+        flows = [
+            ("/usage", "usage"), ("/usage help", "usage"), ("/usage 111", "usage"), ("/usage @alice_x", "usage"),
+            ("/usage today", "usage"), ("/usage @nobody", "usage"),
+            ("/clearusage", "clear"), ("/clearusage confirm", "clear"), ("/clearusage confirm x", "clear"), ("/clearusage", "clear"),
+            ("/previousstats", "prev"), ("/previousstats 1", "prev"), ("/previousstats 1 111", "prev"), ("/previousstats 9", "prev"),
+            ("/previousstats abc", "prev"),
+        ]
+        for text, kind in flows:
+            self.e.buttons.clear()
+            self.go(text, cmd=kind)
+            self.assertTrue(self.e.buttons, f"no reply for {text}")
+            for markup in self.e.buttons:
+                self.assertEqual(len(markup), 1, text)
+                label, data = markup[0]
+                self.assertEqual(label, "Close", text)
+                self.assertRegex(data, r"^(stats|wzmlx|kpsmlx) 1 close$", text)
+        # the problem messages carry it too
+        self.e.cfg["DISABLE_USAGE_TRACKING"] = True
+        self.e.buttons.clear(); self.go("/usage", cmd="usage")
+        self.assertEqual(self.e.buttons[0][0][0], "Close")
 
     def test_usage_help_mentions_new_commands(self):
         r = self.go("/usage help", cmd="usage")

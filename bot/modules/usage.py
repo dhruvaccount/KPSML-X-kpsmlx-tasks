@@ -10,6 +10,7 @@ from bot.helper.ext_utils import usage_tracker as ut
 from bot.helper.ext_utils.bot_utils import new_task
 from bot.helper.telegram_helper.bot_commands import BotCommands
 from bot.helper.telegram_helper.filters import CustomFilters
+from bot.helper.telegram_helper.button_build import ButtonMaker
 from bot.helper.telegram_helper.message_utils import sendMessage
 
 HELP = (
@@ -22,6 +23,19 @@ HELP = (
     "<code>/clearusage</code> - archive the current numbers and start from 0 (asks to confirm)\n"
     "<code>/previousstats</code> - list of cleared cycles; <code>/previousstats 2</code> for details"
 )
+
+
+def _close_markup(message):
+    """The same Close button /stats uses (handled by the shared callback)."""
+    sender = getattr(message, "from_user", None)
+    user_id = sender.id if sender else 0
+    buttons = ButtonMaker()
+    buttons.ibutton("Close", f"kpsmlx {user_id} close")
+    return buttons.build_menu(1)
+
+
+async def _reply(message, text):
+    return await sendMessage(message, text, _close_markup(message))
 
 
 def _parse(message):
@@ -54,15 +68,15 @@ def _parse(message):
 @new_task
 async def usage_stats(_, message):
     if config_dict.get("DISABLE_USAGE_TRACKING"):
-        await sendMessage(message, "<i>Usage tracking is disabled.</i>")
+        await _reply(message, "<i>Usage tracking is disabled.</i>")
         return
     if not DATABASE_URL:
-        await sendMessage(
+        await _reply(
             message, "<i>Usage tracking needs DATABASE_URL to be configured.</i>"
         )
         return
     if len(message.command) > 1 and message.command[1].lower() in ("help", "-h"):
-        await sendMessage(message, HELP)
+        await _reply(message, HELP)
         return
     try:
         uid, username, day, days = _parse(message)
@@ -70,7 +84,7 @@ async def usage_stats(_, message):
         if uid is not None or username:
             info = await ut.get_user_total(uid, username)
             if info is None:
-                await sendMessage(
+                await _reply(
                     message, "<i>No usage recorded for that user yet.</i>"
                 )
                 return
@@ -87,10 +101,10 @@ async def usage_stats(_, message):
             totals = await ut.get_all_totals()
             cycle = await ut.current_cycle_info(totals)
             text = ut.render_overview(today_day, rows, {}, totals, cycle=cycle)
-        await sendMessage(message, text)
+        await _reply(message, text)
     except Exception as e:
         LOGGER.error(f"/usage failed: {e}", exc_info=True)
-        await sendMessage(message, f"<i>Could not read usage data: {e}</i>")
+        await _reply(message, f"<i>Could not read usage data: {e}</i>")
 
 
 _PENDING = {}  # user id -> time of their last clear request
@@ -109,7 +123,7 @@ def _problem():
 async def clear_usage_cmd(_, message):
     problem = _problem()
     if problem:
-        await sendMessage(message, problem)
+        await _reply(message, problem)
         return
     user_id = message.from_user.id if message.from_user else None
     if user_id is None:
@@ -120,15 +134,15 @@ async def clear_usage_cmd(_, message):
         if args and args[0].lower() == "confirm":
             asked = _PENDING.pop(user_id, 0)
             if not asked or time() - asked > CONFIRM_SECONDS:
-                await sendMessage(
+                await _reply(
                     message, f"<i>Nothing to confirm (or it took too long). Send /{cmd} first.</i>"
                 )
                 return
             cycle = await ut.clear_usage(user_id, " ".join(args[1:]))
             if cycle is None:
-                await sendMessage(message, "<i>There were no stats to clear.</i>")
+                await _reply(message, "<i>There were no stats to clear.</i>")
                 return
-            await sendMessage(
+            await _reply(
                 message,
                 f"✅ <b>Cycle {ut._cycle_title(cycle)}</b> archived "
                 f"({cycle['start']} → {cycle['end']}): {cycle['users']} users · {cycle['tasks']} tasks · "
@@ -138,10 +152,10 @@ async def clear_usage_cmd(_, message):
             return
         snap = await ut.snapshot()
         if not snap:
-            await sendMessage(message, "<i>There are no stats to clear yet.</i>")
+            await _reply(message, "<i>There are no stats to clear yet.</i>")
             return
         _PENDING[user_id] = time()
-        await sendMessage(
+        await _reply(
             message,
             "⚠️ <b>Clear usage stats?</b>\n"
             f"This archives the current numbers as <b>cycle #{snap['cycle']}</b> "
@@ -153,21 +167,21 @@ async def clear_usage_cmd(_, message):
         )
     except Exception as e:
         LOGGER.error(f"/clearusage failed: {e}", exc_info=True)
-        await sendMessage(message, f"<i>Could not clear the stats, your numbers are unchanged: {e}</i>")
+        await _reply(message, f"<i>Could not clear the stats, your numbers are unchanged: {e}</i>")
 
 
 @new_task
 async def previous_stats(_, message):
     problem = _problem()
     if problem:
-        await sendMessage(message, problem)
+        await _reply(message, problem)
         return
     args = message.command[1:]
     try:
         if not args:
             text = ut.render_cycles(await ut.list_cycles(10), await ut.count_cycles())
         elif not args[0].isdigit():
-            await sendMessage(
+            await _reply(
                 message,
                 "<code>/previousstats</code> - list of cleared cycles\n"
                 "<code>/previousstats 2</code> - top users of cycle 2\n"
@@ -178,7 +192,7 @@ async def previous_stats(_, message):
             n = int(args[0])
             cycle = await ut.get_cycle(n)
             if cycle is None:
-                await sendMessage(message, f"<i>There is no cycle #{n}. Send /previousstats for the list.</i>")
+                await _reply(message, f"<i>There is no cycle #{n}. Send /previousstats for the list.</i>")
                 return
             who = args[1] if len(args) > 1 else None
             reply = message.reply_to_message
@@ -194,13 +208,13 @@ async def previous_stats(_, message):
                         uid = int(who)
                     row = next((r for r in rows if r.get("uid") == uid), None)
                 if row is None:
-                    await sendMessage(message, f"<i>That user has no usage in cycle #{n}.</i>")
+                    await _reply(message, f"<i>That user has no usage in cycle #{n}.</i>")
                     return
                 text = ut.render_cycle_user(cycle, row, await ut.get_cycle_days(n, row["uid"]))
-        await sendMessage(message, text)
+        await _reply(message, text)
     except Exception as e:
         LOGGER.error(f"/previousstats failed: {e}", exc_info=True)
-        await sendMessage(message, f"<i>Could not read the old stats: {e}</i>")
+        await _reply(message, f"<i>Could not read the old stats: {e}</i>")
 
 
 bot.add_handler(
