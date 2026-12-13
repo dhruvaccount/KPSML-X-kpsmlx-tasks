@@ -11,6 +11,10 @@ from bot.helper.ext_utils.task_manager import is_queued
 async def add_aria2c_download(link, path, listener, filename, header, ratio, seed_time):
     a2c_opt = {**aria2_options}
     [a2c_opt.pop(k) for k in aria2c_global if k in aria2_options]
+    # aria2 retries an HTTP 503 only when retry-wait > 0; the options saved in the
+    # database from the first run hold 0, so a busy server fails the task at once
+    if str(a2c_opt.get('retry-wait', '0')).strip() in ('', '0'):
+        a2c_opt['retry-wait'] = '5'
     a2c_opt['dir'] = path
     if filename:
         a2c_opt['out'] = filename
