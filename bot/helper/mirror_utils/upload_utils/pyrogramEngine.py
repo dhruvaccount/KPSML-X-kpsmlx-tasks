@@ -25,6 +25,20 @@ LOGGER = getLogger(__name__)
 getLogger("pyrogram").setLevel(ERROR)
 
 
+def _no_files_reason(path_exists, seen, filtered, seeded, filters):
+    """Plain explanation for the "No files to upload" error."""
+    if not path_exists:
+        return "the folder to upload does not exist (it was removed or the extraction produced nothing)"
+    if seen == 0:
+        return "the folder is empty (an empty archive, a failed extraction, or the files were removed)"
+    parts = [f"found {seen} file(s)"]
+    if filtered:
+        parts.append(f"{filtered} skipped by the extension filter ({', '.join(filters)})")
+    if seeded:
+        parts.append(f"{seeded} skipped as original seeding files")
+    return ", ".join(parts)
+
+
 class TgUploader:
 
     def __init__(self, name=None, path=None, listener=None):
@@ -292,17 +306,21 @@ class TgUploader:
         if not res:
             return
         isDeleted = False
+        seen = filtered = seeded = 0
         for dirpath, _, files in sorted(await sync_to_async(walk, self.__path)):
             if dirpath.endswith('/yt-dlp-thumb'):
                 continue
             for file_ in natsorted(files):
                 self.__up_path = ospath.join(dirpath, file_)
+                seen += 1
                 if file_.lower().endswith(tuple(GLOBAL_EXTENSION_FILTER)):
+                    filtered += 1
                     await aioremove(self.__up_path)
                     continue
                 try:
                     f_size = await aiopath.getsize(self.__up_path)
                     if self.__listener.seed and file_ in o_files and f_size in m_size:
+                        seeded += 1
                         continue
                     self.__total_files += 1
                     if f_size == 0:
@@ -355,7 +373,10 @@ class TgUploader:
         if self.__listener.seed and not self.__listener.newDir:
             await clean_unwanted(self.__path)
         if self.__total_files == 0:
-            await self.__listener.onUploadError("No files to upload. In case you have filled EXTENSION_FILTER, then check if all files have those extensions or not.")
+            await self.__listener.onUploadError(
+                "No files to upload: "
+                + _no_files_reason(await aiopath.exists(self.__path), seen, filtered, seeded, GLOBAL_EXTENSION_FILTER)
+            )
             return
         if self.__total_files <= self.__corrupted:
             await self.__listener.onUploadError('Files Corrupted or unable to upload. Check logs!')
